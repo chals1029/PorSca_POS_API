@@ -21,6 +21,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Trust reverse proxies (Render, Cloudflare, Nginx) so HTTPS scheme and
+        // client IPs for rate limiting are detected accurately.
+        $middleware->trustProxies(at: '*');
+
         // This is an API-only application with no `login` web route. Guest
         // requests must never be redirected to one, whatever Accept header
         // they send, so they fall through to the JSON 401 the exception

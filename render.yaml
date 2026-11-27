@@ -1,0 +1,70 @@
+services:
+  - type: web
+    name: porsca-pos-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: staging
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: APP_NAME
+        value: PorSca
+      - key: APP_ENV
+        value: staging
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_URL
+        value: https://staging-api.porsca.online
+      - key: APP_KEY
+        sync: false
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: warning
+      - key: CACHE_STORE
+        value: file
+      - key: SESSION_DRIVER
+        value: file
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: SANCTUM_EXPIRATION
+        value: "43200"
+      - key: AUTO_SEED
+        value: "true"
+      # Default Mode A (zero extra accounts): auto-seeded SQLite.
+      # To switch to Mode B (persistent Free TiDB Cloud / Aiven MySQL), change
+      # STAGING_DB_CONNECTION to mysql and set STAGING_DB_HOST, STAGING_DB_PORT,
+      # STAGING_DB_DATABASE, STAGING_DB_USERNAME, STAGING_DB_PASSWORD, and
+      # MYSQL_ATTR_SSL_CA=/etc/ssl/certs/ca-certificates.crt in Render Dashboard.
+      - key: DB_CONNECTION
+        value: staging
+      - key: STAGING_DB_CONNECTION
+        value: sqlite
+      - key: STAGING_DB_DATABASE
+        value: /var/www/html/database/porsca_staging.sqlite
+      - key: ADMIN_NAME
+        value: Store Admin
+      - key: ADMIN_EMAIL
+        value: admin@porsca.test
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: PAYMONGO_MODE
+        value: sandbox
+      - key: PAYMONGO_SECRET_KEY
+        sync: false
+      - key: PAYMONGO_WEBHOOK_SECRET
+        sync: false
+      - key: PAYMONGO_QR_EXPIRY_SECONDS
+        value: "1800"
+      - key: PAYMONGO_SANDBOX_ENDPOINT
+        value: https://api.paymongo.com/v1/payment_intents
+      - key: CHECKOUT_STORE_ID
+        value: porsca
+      - key: CHECKOUT_HOLD_SECONDS
+        value: "1800"
+      - key: CHECKOUT_QR_MINIMUM_CENTAVOS
+        value: "100"
+      - key: CHECKOUT_SIMULATION_ENABLED
+        value: "false"
+      - key: CHECKOUT_PROVIDER_FINALITY_ENABLED
+        value: "false"

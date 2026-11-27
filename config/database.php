@@ -59,6 +59,10 @@ return [
             'prefix' => '',
             'foreign_key_constraints' => true,
             'strict' => true,
+            'sslmode' => env('STAGING_DB_SSLMODE', env('DB_SSLMODE', 'prefer')),
+            'options' => in_array(env('STAGING_DB_CONNECTION', 'sqlite'), ['mysql', 'mariadb'], true) && extension_loaded('pdo_mysql') ? array_filter([
+                Mysql::ATTR_SSL_CA => env('STAGING_MYSQL_ATTR_SSL_CA', env('MYSQL_ATTR_SSL_CA')),
+            ]) : [],
         ],
 
         'mysql' => [
