@@ -5,6 +5,7 @@ namespace App\Services\Payments;
 use App\Contracts\PaymentGateway;
 use App\Domain\UnsignedIntegerBound;
 use App\Exceptions\PaymentGatewayException;
+use App\Http\Controllers\Dev\LocalQrSimulatorController;
 use App\Models\Payment;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -18,9 +19,14 @@ class PayMongoSandboxGateway implements PaymentGateway
         $this->assertSandbox();
         $secret = (string) config('services.paymongo.secret_key');
         if ($secret === '') {
+            $payload = 'PORSCA PRACTICE ONLY - NOT A PAYMENT - '.($payment->id ?? 'attempt').'-'.Str::uuid();
+            if (app()->environment('local') && $payment->id !== null) {
+                $payload = LocalQrSimulatorController::localPayQrDataUri($payment) ?? $payload;
+            }
+
             return [
                 'provider_payment_id' => 'sandbox_'.Str::uuid(),
-                'qr_payload' => 'PORSCA PRACTICE ONLY - NOT A PAYMENT - '.($payment->id ?? 'attempt').'-'.Str::uuid(),
+                'qr_payload' => $payload,
                 'checkout_url' => null,
                 'metadata' => ['driver' => 'local-sandbox-fixture', 'payment_method' => 'qrph'],
             ];
@@ -85,6 +91,16 @@ class PayMongoSandboxGateway implements PaymentGateway
             $payment->update(['provider_resource_id' => $resourceId]);
         }
 
+        // In local dev only (opt-in), encode PayMongo's official sandbox test_url
+        // into the displayed QR PNG so scanning with a phone camera opens the
+        // PayMongo QRPH Test Payment Page directly. Never enabled outside local.
+        if (app()->environment('local') && filter_var(env('LOCAL_QR_ENCODE_PAYMONGO_SIMULATOR', false), FILTER_VALIDATE_BOOLEAN)) {
+            $testUrl = data_get($intentAttributes, 'next_action.code.test_url');
+            if (is_string($testUrl) && filter_var($testUrl, FILTER_VALIDATE_URL) !== false && parse_url($testUrl, PHP_URL_SCHEME) === 'https') {
+                $qr = LocalQrSimulatorController::qrUrlToDataUri($testUrl) ?? $qr;
+            }
+        }
+
         // PayMongo test_url is intentionally not stored or returned to cashiers.
         return [
             'provider_payment_id' => $providerId,
@@ -115,10 +131,18 @@ class PayMongoSandboxGateway implements PaymentGateway
         }
 
         $methodReference = data_get($attributes, 'payment_method.id') ?? ($attributes['payment_method'] ?? null);
+        $paymentIntentRef = data_get($attributes, 'payments.0.attributes.payment_intent_id');
+        $sourceType = data_get($attributes, 'payments.0.attributes.source.type');
+        $methodMatched = $methodReference !== null
+            ? is_string($methodReference) && $methodReference === $payment->provider_method_id
+            : $payment->provider_method_id !== null
+                && ($paymentIntentRef === null || $paymentIntentRef === $payment->provider_payment_id)
+                && ($sourceType === null || strtolower((string) $sourceType) === 'qrph');
+
         // GATE-02 is deliberately not inferred from generic intent status.
         // Approved account validation must establish this method/payment correlation first.
         $attemptSpecific = $payment->checkout_id !== null && config('checkout.provider_finality_enabled')
-            && $verified && is_string($methodReference) && $methodReference === $payment->provider_method_id
+            && $verified && $methodMatched
             && is_string($resourceId) && $resourceId !== '' && $resourceId === $payment->provider_resource_id;
 
         return [
@@ -145,15 +169,34 @@ class PayMongoSandboxGateway implements PaymentGateway
         $response = $this->request('get', rtrim((string) config('services.paymongo.endpoint'), '/').'/'.$payment->provider_payment_id);
         $attributes = (array) $response->json('data.attributes', []);
         $methodReference = data_get($attributes, 'payment_method.id') ?? ($attributes['payment_method'] ?? null);
+        $methodMatched = $methodReference !== null
+            ? $methodReference === $payment->provider_method_id
+            : $payment->provider_method_id !== null
+                && data_get($attributes, 'next_action.type') === 'consume_qr'
+                && data_get($attributes, 'next_action.code.amount') === $payment->amount;
         $url = data_get($attributes, 'next_action.code.test_url');
         if ($response->json('data.id') !== $payment->provider_payment_id
             || ($attributes['amount'] ?? null) !== $payment->amount || ($attributes['currency'] ?? null) !== 'PHP'
-            || ($attributes['livemode'] ?? null) !== false || $methodReference !== $payment->provider_method_id
+            || ($attributes['livemode'] ?? null) !== false || ! $methodMatched
             || ! is_string($url) || filter_var($url, FILTER_VALIDATE_URL) === false || parse_url($url, PHP_URL_SCHEME) !== 'https') {
             throw new PaymentGatewayException('Official simulation capability is unavailable.');
         }
 
         return $url;
+    }
+
+    public function localTestUrl(Payment $payment): ?string
+    {
+        if (! app()->environment('local') || config('services.paymongo.mode') !== 'sandbox'
+            || blank($payment->provider_payment_id) || str_starts_with($payment->provider_payment_id, 'sandbox_')) {
+            return null;
+        }
+        $response = $this->request('get', rtrim((string) config('services.paymongo.endpoint'), '/').'/'.$payment->provider_payment_id);
+        $url = data_get($response->json('data.attributes', []), 'next_action.code.test_url');
+
+        return is_string($url) && filter_var($url, FILTER_VALIDATE_URL) !== false && parse_url($url, PHP_URL_SCHEME) === 'https'
+            ? $url
+            : null;
     }
 
     public function status(Payment $payment): string
