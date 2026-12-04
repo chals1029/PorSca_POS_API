@@ -42,6 +42,7 @@ return [
         'webhook_secret' => env('PAYMONGO_WEBHOOK_SECRET'),
         'qr_expiry_seconds' => (int) env('PAYMONGO_QR_EXPIRY_SECONDS', 1800),
         'endpoint' => env('PAYMONGO_SANDBOX_ENDPOINT', 'https://api.paymongo.com/v1/payment_intents'),
+        'encode_test_url' => filter_var(env('LOCAL_QR_ENCODE_PAYMONGO_SIMULATOR', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
 ];

@@ -10,6 +10,7 @@ use App\Services\PaymentSettlementService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Validation\Rule;
@@ -276,30 +277,38 @@ class LocalQrSimulatorController extends Controller
     public static function qrUrlToDataUri(string $url): ?string
     {
         $qrLib = dirname(base_path()).DIRECTORY_SEPARATOR.'PorSca_POS'.DIRECTORY_SEPARATOR.'node_modules'.DIRECTORY_SEPARATOR.'qrcode';
-        if (! is_dir($qrLib)) {
-            return null;
+        if (is_dir($qrLib)) {
+            $node = is_file('C:\\Program Files\\nodejs\\node.exe') ? 'C:\\Program Files\\nodejs\\node.exe' : 'node';
+            $script = "const QR=require(process.argv[1]);QR.toDataURL(process.argv[2],{width:320,margin:4,errorCorrectionLevel:'M'}).then(u=>process.stdout.write(u));";
+            $result = Process::timeout(10)
+                ->env([
+                    'SystemRoot' => getenv('SystemRoot') ?: 'C:\\Windows',
+                    'TEMP' => sys_get_temp_dir(),
+                    'TMP' => sys_get_temp_dir(),
+                ])
+                ->run([$node, '-e', $script, $qrLib, $url]);
+            $output = trim($result->output());
+            if ($result->successful() && str_starts_with($output, 'data:image/png;base64,')) {
+                return $output;
+            }
         }
 
-        $node = is_file('C:\\Program Files\\nodejs\\node.exe') ? 'C:\\Program Files\\nodejs\\node.exe' : 'node';
-        $script = "const QR=require(process.argv[1]);QR.toDataURL(process.argv[2],{width:320,margin:4,errorCorrectionLevel:'M'}).then(u=>process.stdout.write(u));";
-        $result = Process::timeout(10)
-            ->env([
-                'SystemRoot' => getenv('SystemRoot') ?: 'C:\\Windows',
-                'TEMP' => sys_get_temp_dir(),
-                'TMP' => sys_get_temp_dir(),
-            ])
-            ->run([$node, '-e', $script, $qrLib, $url]);
-        $output = trim($result->output());
-        if (! $result->successful() || ! str_starts_with($output, 'data:image/png;base64,')) {
-            Log::warning('Local QR PNG generation failed', [
-                'exit_code' => $result->exitCode(),
-                'stderr' => $result->errorOutput(),
+        try {
+            $resp = Http::timeout(8)->get('https://api.qrserver.com/v1/create-qr-code/', [
+                'size' => '320x320',
+                'format' => 'png',
+                'margin' => '12',
+                'data' => $url,
             ]);
-
-            return null;
+            $body = $resp->body();
+            if ($resp->successful() && str_starts_with($body, "\x89PNG\r\n\x1a\n")) {
+                return 'data:image/png;base64,'.base64_encode($body);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Remote sandbox QR PNG generation failed', ['error' => $e->getMessage()]);
         }
 
-        return $output;
+        return null;
     }
 
     public static function applyOutcome(

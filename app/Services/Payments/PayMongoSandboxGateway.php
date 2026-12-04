@@ -91,10 +91,10 @@ class PayMongoSandboxGateway implements PaymentGateway
             $payment->update(['provider_resource_id' => $resourceId]);
         }
 
-        // In local dev only (opt-in), encode PayMongo's official sandbox test_url
+        // In local or sandbox staging (opt-in), encode PayMongo's official sandbox test_url
         // into the displayed QR PNG so scanning with a phone camera opens the
-        // PayMongo QRPH Test Payment Page directly. Never enabled outside local.
-        if (app()->environment('local') && filter_var(env('LOCAL_QR_ENCODE_PAYMONGO_SIMULATOR', false), FILTER_VALIDATE_BOOLEAN)) {
+        // PayMongo QRPH Test Payment Page directly. Never enabled in production.
+        if (app()->environment(['local', 'staging']) && (bool) config('services.paymongo.encode_test_url', false)) {
             $testUrl = data_get($intentAttributes, 'next_action.code.test_url');
             if (is_string($testUrl) && filter_var($testUrl, FILTER_VALIDATE_URL) !== false && parse_url($testUrl, PHP_URL_SCHEME) === 'https') {
                 $qr = LocalQrSimulatorController::qrUrlToDataUri($testUrl) ?? $qr;
